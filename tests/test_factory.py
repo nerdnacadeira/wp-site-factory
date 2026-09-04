@@ -49,6 +49,8 @@ def test_wpcli_command_uses_multiline_shell_script(tmp_path: Path):
     assert "  wp core install --allow-root" in text
     assert "  sleep 3" in text
     assert "done" in text
+    assert "--locale=pt_BR" in text
+    assert "wp language core install pt_BR --activate --allow-root" in text
 
 
 def test_wpcli_command_is_valid_yaml_and_shell(tmp_path: Path):
@@ -108,3 +110,12 @@ def test_create_site_uses_explicit_destination(tmp_path: Path):
     )
     assert project_dir == clients_dir / "estudio-refacao"
     assert (project_dir / "docker-compose.yml").exists()
+
+
+def test_wpcli_runs_as_root_for_language_and_filesystem_setup(tmp_path: Path):
+    import yaml
+
+    path = render_compose(tmp_path)
+    compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert compose["services"]["wpcli"]["user"] == "0:0"
+

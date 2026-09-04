@@ -109,6 +109,7 @@ def render_compose(project_dir: Path) -> Path:
 
   wpcli:
     image: wordpress:cli-2.12.0-php8.5
+    user: "0:0"
     profiles: ["setup"]
     depends_on:
       db:
@@ -133,11 +134,13 @@ def render_compose(project_dir: Path) -> Path:
           wp core install --allow-root \
             --url=http://localhost:${SITE_PORT} \
             --title="$${SITE_TITLE}" \
+            --locale=pt_BR \
             --admin_user="$${WORDPRESS_ADMIN_USER}" \
             --admin_password="$${WORDPRESS_ADMIN_PASSWORD}" \
             --admin_email="$${WORDPRESS_ADMIN_EMAIL}" && break
           sleep 3
         done
+        wp language core install pt_BR --activate --allow-root
         wp rewrite structure "/%postname%/" --allow-root
         wp option update WPLANG pt_BR --allow-root
         wp option update timezone_string "America/Sao_Paulo" --allow-root
