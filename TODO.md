@@ -1,5 +1,6 @@
 # TODO
 
+- [ ] Versionamento do site do cliente
 - [ ] Famílias de child themes por nicho, com versionamento.
 - [ ] Compartilhamento controlado de componentes entre famílias/clientes.
 - [ ] Backups e restauração automatizados.
@@ -9,3 +10,4 @@
 - [ ] Camada de gestão de clientes/projetos/documentos.
 - [ ] Avaliar integração com o projeto Odoo.
 - [ ] Registro persistente de projetos e portas.
+- [ ] Usar domínio em ambiente local para acessar site em desenvolvimento
