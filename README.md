@@ -1,5 +1,7 @@
 # WP Site Factory
 
+**Versão desta entrega: v1.8 — ambiente PHP e permissões.**
+
 Fábrica local para criação de projetos WordPress isolados, persistentes e reproduzíveis com Docker.
 
 ## Objetivo da V1
@@ -31,3 +33,36 @@ Executar o `criar_site.py` e terminar com um novo WordPress acessível no navega
 10. Aguardar e validar MariaDB.
 11. Instalar/configurar WordPress.
 12. Verificar acesso e informar a URL final.
+
+
+## Ambiente de desenvolvimento — PHP e permissões
+
+Cada site novo recebe automaticamente `php/conf.d/99-wp-site-factory.ini` com limites de desenvolvimento: upload de 128 MB, requisição de 160 MB, memória de 512 MB, execução/entrada de 300 segundos e até 50 arquivos por envio.
+
+O serviço de preparação de permissões cria os diretórios necessários e ajusta `wp-content` para o usuário `www-data`. O WP-CLI também roda com UID/GID 33, evitando criar novos arquivos pertencentes ao `root` no host.
+
+### Verificar um site
+
+Com os containers iniciados, execute dentro da pasta do site:
+
+```bash
+python /caminho/da/wp-site-factory/verificar_ambiente.py
+```
+
+O diagnóstico valida o Compose, a disponibilidade do MariaDB, os limites PHP efetivamente carregados e a escrita real em `wp-content/uploads` como `www-data`.
+
+### Atualizar um site já existente
+
+A correção da fábrica vale automaticamente para novos sites. Para aplicar ao site existente, faça primeiro uma cópia de segurança normal do projeto e execute:
+
+```bash
+python /caminho/da/wp-site-factory/atualizar_ambiente.py /caminho/para/Clientes/identificador-do-site
+```
+
+O atualizador preserva `core/`, `data/` e `passwords.env`, salva o Compose anterior em `docker-compose.yml.before-dev-config` e reverte o Compose se a validação falhar. Após a validação, aplique a nova configuração:
+
+```bash
+docker compose up -d --force-recreate
+```
+
+A imagem PHP/WordPress precisa ser recriada para carregar os limites novos. Os valores são para desenvolvimento local; a produção deve ter limites dimensionados separadamente.
