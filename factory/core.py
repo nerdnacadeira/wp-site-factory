@@ -144,6 +144,14 @@ def render_compose(project_dir: Path) -> Path:
         wp rewrite structure "/%postname%/" --allow-root
         wp option update WPLANG pt_BR --allow-root
         wp option update timezone_string "America/Sao_Paulo" --allow-root
+        wp option update date_format 'j \\d\\e F \\d\\e Y' --allow-root
+        wp option update time_format 'H\\:i' --allow-root
+        wp option update posts_per_rss 5 --allow-root
+        wp option update posts_per_page 5 --allow-root
+        wp option update rss_use_excerpt 1 --allow-root
+        wp option update comment_registration 1 --allow-root
+        wp option update comment_moderation 1 --allow-root
+        wp option update comment_max_links 0 --allow-root
 """,
         encoding="utf-8",
     )

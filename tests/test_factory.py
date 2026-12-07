@@ -119,3 +119,80 @@ def test_wpcli_runs_as_root_for_language_and_filesystem_setup(tmp_path: Path):
     compose = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert compose["services"]["wpcli"]["user"] == "0:0"
 
+
+
+def test_wpcli_configures_default_content_discussion_and_date_settings(tmp_path: Path):
+    import yaml
+
+    path = render_compose(tmp_path)
+    compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+    script = compose["services"]["wpcli"]["command"][2]
+
+    expected_commands = [
+        "wp option update date_format 'j \\d\\e F \\d\\e Y' --allow-root",
+        "wp option update time_format 'H\\:i' --allow-root",
+        'wp option update posts_per_rss 5 --allow-root',
+        'wp option update posts_per_page 5 --allow-root',
+        'wp option update rss_use_excerpt 1 --allow-root',
+        'wp option update comment_registration 1 --allow-root',
+        'wp option update comment_moderation 1 --allow-root',
+        'wp option update comment_max_links 0 --allow-root',
+    ]
+    for command in expected_commands:
+        assert command in script
+
+
+def test_delete_site_rejects_project_outside_clients_root(tmp_path: Path):
+    from factory.cli import delete_site
+
+    outside = tmp_path / "fora"
+    outside.mkdir()
+    try:
+        delete_site(tmp_path / "Clientes", outside, confirm=True, runner=lambda *args, **kwargs: None)
+    except ValueError as exc:
+        assert "diretório de clientes" in str(exc).lower()
+    else:
+        raise AssertionError("Um projeto fora da pasta Clientes deveria ser rejeitado")
+
+
+def test_delete_site_stops_compose_and_removes_only_selected_project(tmp_path: Path, monkeypatch):
+    from factory.cli import delete_site
+
+    clients = tmp_path / "Clientes"
+    target = clients / "teste-ptbr"
+    other = clients / "outro-site"
+    target.mkdir(parents=True)
+    other.mkdir(parents=True)
+    (target / "data").mkdir()
+    (target / "core").mkdir()
+    (target / "docker-compose.yml").write_text("services: {}", encoding="utf-8")
+    (other / "data").mkdir()
+
+    calls = []
+
+    def fake_runner(command, **kwargs):
+        calls.append(command)
+        return None
+
+    delete_site(clients, target, confirm=True, runner=fake_runner)
+
+    assert calls == [["docker", "compose", "down", "--volumes", "--remove-orphans"]]
+    assert not target.exists()
+    assert other.exists()
+
+
+def test_delete_site_requires_explicit_confirmation(tmp_path: Path):
+    from factory.cli import delete_site
+
+    clients = tmp_path / "Clientes"
+    target = clients / "teste-ptbr"
+    target.mkdir(parents=True)
+    (target / "docker-compose.yml").write_text("services: {}", encoding="utf-8")
+
+    try:
+        delete_site(clients, target, confirm=False, runner=lambda *args, **kwargs: None)
+    except PermissionError as exc:
+        assert "confirmação" in str(exc).lower()
+    else:
+        raise AssertionError("A exclusão deveria exigir confirmação")
+    assert target.exists()

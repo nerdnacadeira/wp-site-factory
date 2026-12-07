@@ -1,6 +1,8 @@
 import argparse
 import getpass
 import secrets
+import shutil
+import subprocess
 from pathlib import Path
 
 from .core import choose_port, normalize_slug, render_compose, render_env, render_passwords
@@ -59,6 +61,47 @@ def create_site(
         encoding="utf-8",
     )
     return project_dir
+
+
+def delete_site(
+    clients_root: Path,
+    project_dir: Path,
+    *,
+    confirm: bool,
+    runner=subprocess.run,
+) -> None:
+    """Remove uma instalação WordPress específica após derrubar seus containers.
+
+    O diretório do projeto precisa ser um filho direto da pasta Clientes.
+    Os arquivos só são removidos depois que o Docker Compose encerra
+    corretamente os containers daquela instalação.
+    """
+    clients_root = clients_root.resolve()
+    project_dir = project_dir.resolve()
+
+    if project_dir.parent != clients_root:
+        raise ValueError("O projeto deve estar diretamente dentro do diretório de clientes.")
+    if not project_dir.is_dir():
+        raise FileNotFoundError(f"Projeto não encontrado: {project_dir}")
+    if not (project_dir / "docker-compose.yml").is_file():
+        raise ValueError("O diretório indicado não parece ser uma instalação da WP Site Factory.")
+    if not confirm:
+        raise PermissionError("A exclusão exige confirmação explícita.")
+
+    runner(
+        ["docker", "compose", "down", "--volumes", "--remove-orphans"],
+        cwd=project_dir,
+        check=True,
+    )
+    try:
+        shutil.rmtree(project_dir)
+    except PermissionError:
+        # WordPress/WP-CLI pode criar arquivos pertencentes ao root do container.
+        # O fallback privilegiado atua exclusivamente no diretório validado acima.
+        runner(["sudo", "rm", "-rf", "--", str(project_dir)], check=True)
+        if project_dir.exists():
+            raise OSError(f"Não foi possível remover o diretório: {project_dir}")
+
 
 
 def prompt_args() -> argparse.Namespace:
