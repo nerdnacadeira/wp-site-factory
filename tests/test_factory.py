@@ -44,7 +44,8 @@ def test_wpcli_command_uses_multiline_shell_script(tmp_path: Path):
     assert "      - /bin/sh" in text
     assert "      - -c" in text
     assert "      - |-" in text
-    assert "    entrypoint:" not in text
+    assert "  wpcli:\n    image:" in text
+    assert "    entrypoint:" not in text.split("  wpcli:", 1)[1]
     assert "until wp core is-installed --allow-root 2>/dev/null; do" in text
     assert "  wp core install --allow-root" in text
     assert "  sleep 3" in text
@@ -112,12 +113,12 @@ def test_create_site_uses_explicit_destination(tmp_path: Path):
     assert (project_dir / "docker-compose.yml").exists()
 
 
-def test_wpcli_runs_as_root_for_language_and_filesystem_setup(tmp_path: Path):
+def test_wpcli_runs_as_web_user_to_avoid_root_owned_wordpress_files(tmp_path: Path):
     import yaml
 
     path = render_compose(tmp_path)
     compose = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert compose["services"]["wpcli"]["user"] == "0:0"
+    assert compose["services"]["wpcli"]["user"] == "33:33"
 
 
 
@@ -196,3 +197,116 @@ def test_delete_site_requires_explicit_confirmation(tmp_path: Path):
     else:
         raise AssertionError("A exclusão deveria exigir confirmação")
     assert target.exists()
+
+
+def test_render_php_ini_uses_development_friendly_limits(tmp_path: Path):
+    from factory.core import render_php_ini
+
+    path = render_php_ini(tmp_path)
+    settings = dict(
+        (key.strip(), value.strip()) for key, value in (line.split("=", 1)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith(";") )
+    )
+    assert settings["upload_max_filesize"] == "128M"
+    assert settings["post_max_size"] == "160M"
+    assert settings["memory_limit"] == "512M"
+    assert settings["max_execution_time"] == "300"
+    assert settings["max_input_time"] == "300"
+    assert settings["max_file_uploads"] == "50"
+
+
+def test_compose_mounts_php_ini_and_runs_permission_setup_before_wordpress(tmp_path: Path):
+    import yaml
+
+    compose_path = render_compose(tmp_path)
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    services = compose["services"]
+
+    assert "./php/conf.d/99-wp-site-factory.ini:/usr/local/etc/php/conf.d/99-wp-site-factory.ini:ro" in services["wordpress"]["volumes"]
+    assert "permissions" in services
+    assert "chown -R www-data:www-data /var/www/html/wp-content" in services["permissions"]["command"][-1]
+    assert services["wordpress"]["depends_on"]["permissions"]["condition"] == "service_completed_successfully"
+    assert services["wpcli"]["user"] == "33:33"
+
+
+def test_create_site_generates_php_configuration(tmp_path: Path):
+    from factory.cli import create_site
+
+    project_dir = create_site(
+        tmp_path / "Clientes",
+        client="Cliente Teste",
+        project="cliente-teste",
+        title="Cliente Teste",
+        port=8099,
+        wordpress_version="7.1-apache",
+        child_theme_family="educacao",
+        admin_user="admin",
+        admin_email="admin@example.com",
+        admin_password="secret",
+    )
+    assert (project_dir / "php" / "conf.d" / "99-wp-site-factory.ini").is_file()
+
+
+def test_php_diagnostics_reject_wrong_limits_and_unwritable_uploads():
+    from factory.diagnostics import validate_php_report, EXPECTED_PHP
+
+    report = {**EXPECTED_PHP, "uploads_writable": True}
+    assert validate_php_report(report) == []
+    report["upload_max_filesize"] = "2M"
+    report["uploads_writable"] = False
+    problems = validate_php_report(report)
+    assert any("upload_max_filesize" in problem for problem in problems)
+    assert any("wp-content/uploads" in problem for problem in problems)
+
+
+def test_wpcli_script_preserves_shell_line_continuations(tmp_path: Path):
+    import yaml
+
+    path = render_compose(tmp_path)
+    compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+    script = compose["services"]["wpcli"]["command"][2]
+    continuation = chr(92) + "\n"
+    assert "wp core install --allow-root " + continuation in script
+    assert "--url=http://localhost:${SITE_PORT} " + continuation in script
+    assert '--title="$${SITE_TITLE}"' in script
+
+
+def test_update_existing_site_backs_up_compose_without_touching_data(tmp_path: Path):
+    from atualizar_ambiente import update_site
+
+    site = tmp_path / "Clientes" / "site-existente"
+    (site / "core").mkdir(parents=True)
+    (site / "data").mkdir()
+    (site / ".env").write_text("SITE_PORT=8090\n", encoding="utf-8")
+    (site / "passwords.env").write_text("DB_PASSWORD=preservar\n", encoding="utf-8")
+    original_compose = "services:\n  wordpress:\n    image: wordpress:7.1-apache\n"
+    (site / "docker-compose.yml").write_text(original_compose, encoding="utf-8")
+
+    result = update_site(site, runner=lambda *args, **kwargs: type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})())
+
+    assert result == 0
+    assert (site / "docker-compose.yml.before-dev-config").read_text(encoding="utf-8") == original_compose
+    assert (site / "passwords.env").read_text(encoding="utf-8") == "DB_PASSWORD=preservar\n"
+    assert (site / "data").is_dir()
+    assert (site / "php" / "conf.d" / "99-wp-site-factory.ini").is_file()
+    assert "permissions:" in (site / "docker-compose.yml").read_text(encoding="utf-8")
+
+
+def test_update_existing_site_rolls_back_when_compose_validation_fails(tmp_path: Path):
+    from atualizar_ambiente import update_site
+
+    site = tmp_path / "Clientes" / "site-existente"
+    (site / "core").mkdir(parents=True)
+    (site / "data").mkdir()
+    (site / ".env").write_text("SITE_PORT=8090\n", encoding="utf-8")
+    (site / "passwords.env").write_text("DB_PASSWORD=preservar\n", encoding="utf-8")
+    original_compose = "compose original\n"
+    (site / "docker-compose.yml").write_text(original_compose, encoding="utf-8")
+    failure = type("Result", (), {"returncode": 1, "stdout": "", "stderr": "invalid compose"})()
+
+    result = update_site(site, runner=lambda *args, **kwargs: failure)
+
+    assert result == 1
+    assert (site / "docker-compose.yml").read_text(encoding="utf-8") == original_compose
+    assert not (site / "php" / "conf.d" / "99-wp-site-factory.ini").exists()

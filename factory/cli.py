@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .core import choose_port, normalize_slug, render_compose, render_env, render_passwords
+from .core import choose_port, normalize_slug, render_compose, render_env, render_passwords, render_php_ini
 
 
 def default_clients_dir(factory_root: Path) -> Path:
@@ -54,6 +54,7 @@ def create_site(
         passwords.read_text(encoding="utf-8") + f"WORDPRESS_ADMIN_USER={admin_user}\nWORDPRESS_ADMIN_EMAIL={admin_email}\n",
         encoding="utf-8",
     )
+    render_php_ini(project_dir)
     render_compose(project_dir)
     (project_dir / ".gitignore").write_text("passwords.env\n", encoding="utf-8")
     (project_dir / "CLIENT.txt").write_text(

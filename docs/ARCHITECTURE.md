@@ -44,3 +44,12 @@ Plugins e temas-base poderão ser mantidos em `shared/`. Child themes serão org
 ## Fora da V1
 
 Gestão de clientes, contratos, documentos, backups avançados, SEO completo, atualização automatizada e integração Odoo ficam registrados no TODO.
+
+
+## PHP e permissões no desenvolvimento local
+
+- A configuração PHP fica versionada no projeto em `php/conf.d/99-wp-site-factory.ini` e é montada como somente leitura no container WordPress.
+- Um serviço one-shot prepara `wp-content` com propriedade de `www-data` e permissões de diretório/arquivo adequadas antes do WordPress iniciar.
+- O WP-CLI usa UID/GID 33 para evitar criar novos arquivos do site como `root`.
+- `verificar_ambiente.py` valida Compose, banco, limites PHP e escrita de uploads com UID/GID 33.
+- Sites já existentes exigem migração explícita com `atualizar_ambiente.py`; a migração não toca nos dados persistentes nem nas credenciais.

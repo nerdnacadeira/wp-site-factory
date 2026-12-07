@@ -69,6 +69,24 @@ def render_passwords(project_dir: Path, *, db_password: str, root_password: str,
     return path
 
 
+def render_php_ini(project_dir: Path) -> Path:
+    """Gera limites PHP adequados ao desenvolvimento local de WordPress."""
+    path = project_dir / "php" / "conf.d" / "99-wp-site-factory.ini"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "; WP Site Factory — limites para desenvolvimento local\n"
+        "file_uploads = On\n"
+        "upload_max_filesize = 128M\n"
+        "post_max_size = 160M\n"
+        "memory_limit = 512M\n"
+        "max_execution_time = 300\n"
+        "max_input_time = 300\n"
+        "max_file_uploads = 50\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def render_compose(project_dir: Path) -> Path:
     path = project_dir / "docker-compose.yml"
     path.write_text(
@@ -89,12 +107,27 @@ def render_compose(project_dir: Path) -> Path:
       timeout: 5s
       retries: 20
 
+  permissions:
+    image: wordpress:${WORDPRESS_VERSION}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mkdir -p /var/www/html/wp-content/uploads /var/www/html/wp-content/languages
+        chown -R www-data:www-data /var/www/html/wp-content
+        find /var/www/html/wp-content -type d -exec chmod 775 {} +
+        find /var/www/html/wp-content -type f -exec chmod 664 {} +
+    volumes:
+      - ./core:/var/www/html
+    restart: "no"
+
   wordpress:
     image: wordpress:${WORDPRESS_VERSION}
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+      permissions:
+        condition: service_completed_successfully
     env_file:
       - ./passwords.env
     environment:
@@ -106,14 +139,17 @@ def render_compose(project_dir: Path) -> Path:
       - "${SITE_PORT}:80"
     volumes:
       - ./core:/var/www/html
+      - ./php/conf.d/99-wp-site-factory.ini:/usr/local/etc/php/conf.d/99-wp-site-factory.ini:ro
 
   wpcli:
     image: wordpress:cli-2.12.0-php8.5
-    user: "0:0"
+    user: "33:33"
     profiles: ["setup"]
     depends_on:
       db:
         condition: service_healthy
+      permissions:
+        condition: service_completed_successfully
       wordpress:
         condition: service_started
     env_file:
@@ -131,12 +167,12 @@ def render_compose(project_dir: Path) -> Path:
       - -c
       - |-
         until wp core is-installed --allow-root 2>/dev/null; do
-          wp core install --allow-root \
-            --url=http://localhost:${SITE_PORT} \
-            --title="$${SITE_TITLE}" \
-            --locale=pt_BR \
-            --admin_user="$${WORDPRESS_ADMIN_USER}" \
-            --admin_password="$${WORDPRESS_ADMIN_PASSWORD}" \
+          wp core install --allow-root \\
+            --url=http://localhost:${SITE_PORT} \\
+            --title="$${SITE_TITLE}" \\
+            --locale=pt_BR \\
+            --admin_user="$${WORDPRESS_ADMIN_USER}" \\
+            --admin_password="$${WORDPRESS_ADMIN_PASSWORD}" \\
             --admin_email="$${WORDPRESS_ADMIN_EMAIL}" && break
           sleep 3
         done
